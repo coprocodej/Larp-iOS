@@ -1,0 +1,59 @@
+name: Build with Xcode 27
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm Xcode toolchain
+        run: xcodebuild -version
+      - name: Test icon artwork
+        run: ./scripts/test-artwork.sh
+      - name: Build unsigned IPA
+        run: ./scripts/build-larp.sh
+      - name: Upload unsigned IPA and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: Larp-unsigned
+          path: |
+            build/Larp-unsigned.ipa
+            build/Larp-unsigned.ipa.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download unsigned IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: Larp-unsigned
+          path: release
+      - name: Verify IPA checksum
+        run: cd release && sha256sum --check Larp-unsigned.ipa.sha256
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            release/Larp-unsigned.ipa \
+            release/Larp-unsigned.ipa.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes

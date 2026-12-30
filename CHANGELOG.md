@@ -2,6 +2,8 @@
 
 ## Larp — 2.0.5 (307)
 
+- Ported the confirmed iOS 27.2.1 iPad Dock fix, the Finansiki Home/Dock icon mask, and Gravity shake/Dock fixes to this fork. Added Xcode 27 unsigned IPA builds and tagged releases.
+
 - Added centralized `TweakProfileStore` (`Documents/LarpTweakProfile.json`) persisting selected tweaks across resprings, reboots and kernel panics, wired into `RemoteView`, `IconShapesView`, `FontPicker`, `FontPatcherView`, `SystemColor` (with `DarkStandard.car.orig` backup/restore), `LiquidGlassView`, `ShowHiddenIconsView`, `GestaltView` (restore now writes back to disk), Cyanide Home (`FloatingDock`, `DragCoefficient`, `DisableAppLibrary`, `DisableIconFlyIn`, `HideNewAppDots`, `ZeroWakeAnimation`, `ZeroBacklightFade`, `DoubleTapToLock`, `AppSwitcherGrid`, `HomeLayoutExtras`, `SBCustomizerExtras`, `SwitcherAutoClose`, `HideHomeBar`, `LockScreenDuration`) and Cyanide Status (`LiveWP`, `DynamicStageLite`, `LockedPreviews`, `FastLockXLite`, `SilentAutomations`, `CallRecordingSound`, `WatchPairingOverride`).
 - Added `SavedTweaksView` with a **two-phase respring-aware restore pipeline** (tracked via `KERN_BOOTTIME`):
   - **Step 1/2 (Files, Fonts & System):** applies VFS/SSV overwrites (`dirtyZero`, `Hide Home Bar`, fonts, `SystemColors`) and `/var` preferences (`Liquid Glass`, `Show Hidden Icons`, `Lock Screen Duration`, `OTA`, `Call Recording Sound`, `Watch Pairing Override`) first, then prompts to **Respring**.
