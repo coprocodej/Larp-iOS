@@ -27,6 +27,7 @@ NSString *lara_flexclock(RemoteCall *proc, bool enabled, bool animated,
                          double height, double offset, NSString *tintHex, bool seconds);
 NSString *lara_gravity(RemoteCall *proc, bool enabled, double strength, double bounce);
 NSString *lara_gravity_toggle(RemoteCall *proc);
+NSString *lara_gravity_shake_diagnostics(RemoteCall *proc);
 NSString *lara_gravity_motion(RemoteCall *proc);
 NSString *lara_home_snow(RemoteCall *proc, bool enabled, double density,
                          double size, double speed, bool fillScreen);

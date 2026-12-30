@@ -258,24 +258,29 @@ static uint64_t floatingdock_create_native_controller(uint64_t home, uint64_t sc
 {
     const char *initializer = "initWithWindowScene:homeScreenContextProvider:applicationController:";
     uint64_t cls = r_class("SBFloatingDockController");
-    if (!r_is_objc_ptr(cls) || !floatingdock_instance_method(cls, r_sel(initializer)) ||
-        !r_responds(home, "applicationController") ||
-        !r_responds(home, "_configureFloatingDockController:forWindowScene:") ||
-        !r_responds(home, "updateHomeScreenTraitOverridesForWindowScene:") ||
-        !r_responds(home, "additionalFloatingDockControllers") ||
-        !r_responds(home, "setAdditionalFloatingDockControllers:")) {
-        ch_logf("[FLOATING-DOCK] native construction prerequisites are unavailable\n");
+    bool hasClass = r_is_objc_ptr(cls);
+    bool hasInitializer = hasClass && floatingdock_instance_method(cls, r_sel(initializer));
+    const char *homeMethods[] = {
+        "applicationController",
+        "_configureFloatingDockController:forWindowScene:",
+        "updateHomeScreenTraitOverridesForWindowScene:"
+    };
+    if (!hasClass || !hasInitializer) {
+        ch_logf("[FLOATING-DOCK] native construction missing %s\n",
+                hasClass ? initializer : "SBFloatingDockController");
+        return 0;
+    }
+    for (unsigned index = 0; index < sizeof(homeMethods) / sizeof(homeMethods[0]); index++) {
+        if (r_responds_main(home, homeMethods[index])) continue;
+        ch_logf("[FLOATING-DOCK] native construction missing %s (main call ok=%d)\n",
+                homeMethods[index], r_last_main_ok());
         return 0;
     }
     uint64_t applicationController = r_msg2_main(home, "applicationController", 0, 0, 0, 0);
-    if (!r_is_objc_ptr(applicationController)) return 0;
-    uint64_t controllers = r_msg2_main(home, "additionalFloatingDockControllers", 0, 0, 0, 0);
-    if (!r_is_objc_ptr(controllers)) {
-        controllers = r_msg2_main(r_class("NSHashTable"), "weakObjectsHashTable", 0, 0, 0, 0);
-        if (!r_is_objc_ptr(controllers) || !r_responds(controllers, "addObject:")) return 0;
-        r_msg2_main(home, "setAdditionalFloatingDockControllers:", controllers, 0, 0, 0);
+    if (!r_is_objc_ptr(applicationController)) {
+        ch_logf("[FLOATING-DOCK] native construction applicationController is unavailable\n");
+        return 0;
     }
-    if (!r_responds(controllers, "addObject:")) return 0;
     uint64_t allocated = r_msg2_main(cls, "alloc", 0, 0, 0, 0);
     if (!r_is_objc_ptr(allocated)) return 0;
     uint64_t controller = r_msg2_main(allocated, initializer, scene, home, applicationController, 0);
@@ -285,10 +290,10 @@ static uint64_t floatingdock_create_native_controller(uint64_t home, uint64_t sc
     }
     r_msg2_main(home, "_configureFloatingDockController:forWindowScene:", controller, scene, 0, 0);
     r_msg2_main(home, "updateHomeScreenTraitOverridesForWindowScene:", scene, 0, 0, 0);
-    r_msg2_main(controllers, "addObject:", controller, 0, 0, 0);
-    // Keep the allocation owned across main-run-loop calls until the
-    // caller has retained and recorded the controller for this session.
-    ch_logf("[FLOATING-DOCK] native controller constructed and registered\n");
+    // Keep the allocation owned until the caller retains it and attaches it
+    // to the active scene context. The working build-299 IPA skips the old
+    // additionalFloatingDockControllers table on this SpringBoard build.
+    ch_logf("[FLOATING-DOCK] native controller constructed for scene attachment\n");
     return controller;
 }
 

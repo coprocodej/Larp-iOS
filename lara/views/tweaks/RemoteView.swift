@@ -197,6 +197,9 @@ struct RemoteView: View {
                 profileStore.update { $0.gravityShakeEnabled = false }
                 run("Restore Icons") { lara_gravity(mgr.sbProc, false, 1.0, 0.35) ?? "No result" }
             }
+            Button(L("Shake Diagnostics")) {
+                run("Shake Diagnostics") { lara_gravity_shake_diagnostics(mgr.sbProc) ?? "No result" }
+            }
         } header: {
             HeaderLabel(text: "Gravity", icon: "arrow.down.to.line")
         } footer: {

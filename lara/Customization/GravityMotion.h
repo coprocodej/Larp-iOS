@@ -26,7 +26,8 @@ static BOOL gm_dynamic(IGDiagnosticBridge*b,uint64_t seq,uint64_t slot,const cha
 }
 static void gm_stop(IGDiagnosticBridge*b,uint64_t motion){
     uint64_t timer=ig_diag_value(b,motion,"timer"),manager=ig_diag_value(b,motion,"manager");
-    if(timer)[b readOnMain:timer selector:"invalidate" argument:0];if(manager)[b readOnMain:manager selector:"stopDeviceMotionUpdates" argument:0];
+    if(timer)[b readOnMain:timer selector:"invalidate" argument:0];
+    if(manager){[b readOnMain:manager selector:"stopDeviceMotionUpdates" argument:0];[b readOnMain:manager selector:"stopAccelerometerUpdates" argument:0];}
 }
 // Every scalar conversion uses NSInvocation's typed ABI, including boxing the
 // acceleration components for a native NSPredicate (no expression evaluator).
@@ -97,13 +98,17 @@ static BOOL gt_build(IGDiagnosticBridge*b,uint64_t seq,uint64_t groups,uint64_t 
     ok=ok&&gm_step(b,transition,dict,"objectForKey:",@[GR_ARG(key)],bytes+112)&&gm_dynamic(b,transition,bytes+112,"NSNumber","boolValue",@[],bytes+96)&&gt_choose(b,transition,bytes+96,choices,bytes+88);ig_release(p,key);
     key=ig_string(p,"sampleTime");ok=ok&&gm_step(b,transition,dict,"objectForKey:",@[GR_ARG(key)],bytes+112)&&gt_store(b,transition,dict,"lastToggleTime",bytes+112);ig_release(p,key);
     [b send:eventChoices selector:"addObject:" a:empty b:0 c:0];[b send:eventChoices selector:"addObject:" a:transition b:0 c:0];
-    ig_put(p,dict,"falling",zeroNumber);ig_put(p,dict,"latch",zeroNumber);ig_put(p,dict,"lastToggleTime",zeroNumber);
+    ig_put(p,dict,"falling",zeroNumber);ig_put(p,dict,"latch",zeroNumber);ig_put(p,dict,"priorHigh",zeroNumber);ig_put(p,dict,"triggered",zeroNumber);ig_put(p,dict,"lastToggleTime",zeroNumber);
     uint64_t clock=ig_msg(p,remote_getClass(p,"NSProcessInfo"),"processInfo",0,0);
     ok=ok&&gm_step(b,seq,clock,"systemUptime",@[],bytes+104)&&gt_number(b,seq,dict,"sampleTime",bytes+104,NO,bytes+112);
-    uint64_t format=ig_string(p,"x*x + y*y + z*z > 0.64 AND latch == 0 AND sampleTime - lastToggleTime >= 0.9"),predicate=ig_msg(p,remote_getClass(p,"NSPredicate"),"predicateWithFormat:",format,0);ig_release(p,format);
-    ok=ok&&predicate&&gm_step(b,seq,predicate,"evaluateWithObject:",@[GR_ARG(dict)],bytes+80)&&gt_choose(b,seq,bytes+80,eventChoices,bytes+88);
-    // Hysteresis: re-arm below 0.35g, rather than at the activation threshold.
-    format=ig_string(p,"x*x + y*y + z*z > 0.1225 AND (latch == 1 OR x*x + y*y + z*z > 0.64)");predicate=ig_msg(p,remote_getClass(p,"NSPredicate"),"predicateWithFormat:",format,0);ig_release(p,format);
+    uint64_t format=ig_string(p,"x*x + y*y + z*z > 4.84 AND priorHigh == 1 AND latch == 0 AND sampleTime - lastToggleTime >= 0.7"),predicate=ig_msg(p,remote_getClass(p,"NSPredicate"),"predicateWithFormat:",format,0);ig_release(p,format);
+    ok=ok&&predicate&&gm_step(b,seq,predicate,"evaluateWithObject:",@[GR_ARG(dict)],bytes+80)&&gt_number(b,seq,dict,"triggered",bytes+80,YES,bytes+112)&&gt_choose(b,seq,bytes+80,eventChoices,bytes+88);
+    const char*axes[]={"x","y","z"},*triggerAxes[]={"triggerX","triggerY","triggerZ"};
+    for(unsigned i=0;i<3&&ok;i++){uint64_t axis=ig_string(p,axes[i]);ok=gm_step(b,transition,dict,"objectForKey:",@[GR_ARG(axis)],bytes+112)&&gt_store(b,transition,dict,triggerAxes[i],bytes+112);ig_release(p,axis);}
+    format=ig_string(p,"x*x + y*y + z*z > 4.84");predicate=ig_msg(p,remote_getClass(p,"NSPredicate"),"predicateWithFormat:",format,0);ig_release(p,format);
+    ok=ok&&predicate&&gm_step(b,seq,predicate,"evaluateWithObject:",@[GR_ARG(dict)],bytes+72)&&gt_number(b,seq,dict,"priorHigh",bytes+72,YES,bytes+112);
+    // Raw accelerometer magnitude includes resting gravity (~1g); re-arm below 1.3g.
+    format=ig_string(p,"x*x + y*y + z*z > 1.69 AND (latch == 1 OR triggered == 1)");predicate=ig_msg(p,remote_getClass(p,"NSPredicate"),"predicateWithFormat:",format,0);ig_release(p,format);
     ok=ok&&predicate&&gm_step(b,seq,predicate,"evaluateWithObject:",@[GR_ARG(dict)],bytes+72)&&gt_number(b,seq,dict,"latch",bytes+72,YES,bytes+112);
     return ok;
 }
@@ -115,9 +120,16 @@ static BOOL gm_install(IGDiagnosticBridge*b,uint64_t groups,NSMutableString*repo
     uint64_t manager=gr_new(b,"CMMotionManager","init",@[]);if(!manager)return NO;
     uint64_t motion=ig_msg(p,remote_getClass(p,"NSMutableDictionary"),"dictionary",0,0);ig_put(p,motion,"manager",manager);ig_put(p,first,"motion",motion);
     BOOL available=NO;if(!gr_call(b,manager,"isDeviceMotionAvailable",@[],&available,sizeof(available))||!available){[report appendString:@"CoreMotion is unavailable in SpringBoard."];return NO;}
-    gr_values(b,manager,@{@"deviceMotionUpdateInterval":@0.1});[b readOnMain:manager selector:"startDeviceMotionUpdates" argument:0];
+    gr_values(b,manager,@{@"deviceMotionUpdateInterval":@(toggle ? 1.0 / 60.0 : 0.1)});[b readOnMain:manager selector:"startDeviceMotionUpdates" argument:0];
+    if(toggle){
+        BOOL accelerometerAvailable=NO;
+        if(!gr_call(b,manager,"isAccelerometerAvailable",@[],&accelerometerAvailable,sizeof(accelerometerAvailable))||!accelerometerAvailable){[report appendString:@"Accelerometer is unavailable in SpringBoard."];gm_stop(b,motion);return NO;}
+        gr_values(b,manager,@{@"accelerometerUpdateInterval":@(1.0 / 30.0)});
+        [b readOnMain:manager selector:"startAccelerometerUpdates" argument:0];
+    }
     uint64_t sample=0;for(unsigned i=0;i<20&&!sample&&!b.failed;i++){sample=[b readOnMain:manager selector:"deviceMotion" argument:0];if(!sample)usleep(100000);}
     if(!sample){[report appendString:@"CoreMotion started but supplied no sample; fixed gravity remains available."];gm_stop(b,motion);return NO;}
+    if(toggle){uint64_t accelerometerSample=0;for(unsigned i=0;i<20&&!accelerometerSample&&!b.failed;i++){accelerometerSample=[b readOnMain:manager selector:"accelerometerData" argument:0];if(!accelerometerSample)usleep(100000);}if(!accelerometerSample){[report appendString:@"Accelerometer supplied no sample."];gm_stop(b,motion);return NO;}}
     uint64_t bytes=RemoteArbCall(p,malloc,128);if(!bytes){gm_stop(b,motion);return NO;}uint8_t zeros[128]={0};[p remote_write:bytes from:zeros size:128];
     NSUInteger length=128;BOOL freeWhenDone=YES;uint64_t buffer=0;
     BOOL owned=gr_call(b,remote_getClass(p,"NSData"),"dataWithBytesNoCopy:length:freeWhenDone:",@[GR_ARG(bytes),GR_ARG(length),GR_ARG(freeWhenDone)],&buffer,8);
@@ -127,7 +139,8 @@ static BOOL gm_install(IGDiagnosticBridge*b,uint64_t groups,NSMutableString*repo
     // boxed axis(56), inverse Y object(64), predicate BOOL(72).
     BOOL ok=gm_step(b,seq,manager,"deviceMotion",@[],bytes);
     ok=ok&&gm_dynamic(b,seq,bytes,"CMDeviceMotion","gravity",@[],bytes+8);
-    ok=ok&&gm_dynamic(b,seq,bytes,"CMDeviceMotion","userAcceleration",@[],bytes+32);
+    if(toggle){ok=ok&&gm_step(b,seq,manager,"accelerometerData",@[],bytes)&&gm_dynamic(b,seq,bytes,"CMAccelerometerData","acceleration",@[],bytes+32);}
+    else ok=ok&&gm_dynamic(b,seq,bytes,"CMDeviceMotion","userAcceleration",@[],bytes+32);
     uint64_t dict=ig_msg(p,remote_getClass(p,"NSMutableDictionary"),"dictionary",0,0);ig_put(p,motion,"samples",dict);
     const char*axes[]={"x","y","z"};for(unsigned i=0;i<3;i++)ok=ok&&gm_box_axis(b,seq,bytes+32,i*8,bytes+56,dict,axes[i]);
     // Invert CoreMotion Y (up) for UIKit Y (down) through native decimal math.
@@ -142,7 +155,7 @@ static BOOL gm_install(IGDiagnosticBridge*b,uint64_t groups,NSMutableString*repo
         ok=ok&&gm_dynamic(b,seq,bytes+56,"NSDecimalNumber","decimalNumberByMultiplyingBy:",@[GR_ARG(minus)],bytes+64);
         ok=ok&&gm_dynamic(b,seq,bytes+64,"NSNumber","doubleValue",@[],slot);
     }
-    uint64_t format=ig_string(p,"x*x + y*y + z*z > 0.64"),predicate=ig_msg(p,remote_getClass(p,"NSPredicate"),"predicateWithFormat:",format,0);ig_release(p,format);
+    uint64_t format=ig_string(p,"x*x + y*y + z*z > 1.96"),predicate=ig_msg(p,remote_getClass(p,"NSPredicate"),"predicateWithFormat:",format,0);ig_release(p,format);
     if(!predicate)ok=NO;
     ok=ok&&gm_step(b,seq,predicate,"evaluateWithObject:",@[GR_ARG(dict)],bytes+72);
     for(uint64_t i=0;i<count&&ok;i++){
@@ -158,15 +171,15 @@ static BOOL gm_install(IGDiagnosticBridge*b,uint64_t groups,NSMutableString*repo
     }
     if(toggle)ok=ok&&gt_build(b,seq,groups,dict,bytes);
     uint64_t remoteInvoke=remote_sel(p,"invoke"),driver=gm_inv(b,seq,NULL,"makeObjectsPerformSelector:",@[GR_ARG(remoteInvoke)]);
-    double interval=0.1;uint64_t timerSelector=remote_sel(p,"invoke"),nilObject=0,timer=0;BOOL repeats=YES;
+    double interval=toggle ? 1.0 / 30.0 : 0.1;uint64_t timerSelector=remote_sel(p,"invoke"),nilObject=0,timer=0;BOOL repeats=YES;
     ok=ok&&driver&&gr_call(b,remote_getClass(p,"NSTimer"),"scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:",@[GR_ARG(interval),GR_ARG(driver),GR_ARG(timerSelector),GR_ARG(nilObject),GR_ARG(repeats)],&timer,8);
     if(timer){
         ig_put(p,motion,"timer",timer);uint64_t loop=[b readOnMain:remote_getClass(p,"NSRunLoop") selector:"mainRunLoop" argument:0],mode=ig_string(p,NSRunLoopCommonModes.UTF8String);
         ok=ok&&ig_main_two_objects(b,loop,"addTimer:forMode:",timer,mode);ig_release(p,mode);
     }
     if(!ok||b.failed){gm_stop(b,motion);return NO;}
-    if(toggle){[report appendString:@"Shake Toggle armed: first shake drops icons; next shake smoothly restores them in 0.45s. Cooldown 0.9s with hysteresis. Restore Icons disables the mode. "];return YES;}
-    [report appendFormat:@"Motion enabled for %llu groups: 10 Hz native CoreMotion, tilt gravity, shake impulses above 0.8 g. Restore Icons stops sensors and timer. ",count];return YES;
+    if(toggle){[report appendString:@"Shake Toggle armed: 30 Hz raw accelerometer above 2.2g toggles icons; 60 Hz device motion updates tilt. Restoration takes 0.45s. Cooldown 0.7s. Restore Icons disables the mode. "];return YES;}
+    [report appendFormat:@"Motion enabled for %llu groups: 10 Hz native CoreMotion, tilt gravity, shake impulses above 1.4 g. Restore Icons stops sensors and timer. ",count];return YES;
 }
 static NSString *gr_motion_mode(RemoteCall*proc,BOOL toggle){
     if(!proc)return @"Motion: RemoteCall is not ready.";IGDiagnosticBridge*b=[IGDiagnosticBridge new];b.proc=proc;b.selectors=[NSMutableDictionary dictionary];

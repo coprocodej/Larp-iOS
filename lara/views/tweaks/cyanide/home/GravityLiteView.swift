@@ -7,9 +7,9 @@ import SwiftUI
 
 struct GravityLiteView: View {
     @ObservedObject var mgr: laramgr
-    @AppStorage("ch_gravity_dock") private var includeDock: Bool = false
     @AppStorage("ch_gravity_rotation") private var allowsRotation: Bool = true
-    @AppStorage("ch_gravity_magnitude") private var magnitude: Double = 1.0
+    @AppStorage("ch_gravity_magnitude") private var magnitude: Double = 1.2
+    @AppStorage("ch_gravity_faster_default_applied") private var fasterDefaultApplied = false
     @AppStorage("ch_gravity_bounce") private var bounce: Double = 0.25
     @AppStorage("ch_gravity_friction") private var friction: Double = 0.1
     @AppStorage("ch_gravity_resistance") private var resistance: Double = 0.0
@@ -23,7 +23,6 @@ struct GravityLiteView: View {
         List {
             Section(header: HeaderLabel(text: "Gravity Lite", icon: "arrow.down.circle"),
                     footer: Text("RemoteCall-only port of the Gravity tweak: makes Home Screen icons fall and bounce with a physics animator. Keep lara in the foreground; Stop restores icon positions, respring also restores stock.")) {
-                Toggle("Include Dock", isOn: $includeDock)
                 Toggle("Allows Rotation", isOn: $allowsRotation)
                 slider("Magnitude", value: $magnitude, range: 0.05...3.0, step: 0.05)
                 slider("Bounce", value: $bounce, range: 0.0...1.0, step: 0.05)
@@ -48,7 +47,13 @@ struct GravityLiteView: View {
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Gravity Lite")
-        .onAppear { CyanideHomeRuntime.bootstrap() }
+        .onAppear {
+            CyanideHomeRuntime.bootstrap()
+            if !fasterDefaultApplied {
+                if magnitude == 1.0 { magnitude = 1.2 }
+                fasterDefaultApplied = true
+            }
+        }
         .onDisappear {
             if active { stop() }
         }
@@ -71,7 +76,7 @@ struct GravityLiteView: View {
         running = true
         status = L("Applying gravity…")
         CyanideHomeRuntime.runSpringBoard(mgr, name: "Gravity Lite") {
-            ch_gravity_apply_ex(includeDock, allowsRotation, magnitude, bounce,
+            ch_gravity_apply_ex(false, allowsRotation, magnitude, bounce,
                                 friction, resistance, angularResistance, explosionForce)
         } completion: { ok in
             running = false

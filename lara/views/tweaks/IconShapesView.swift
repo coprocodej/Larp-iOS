@@ -10,13 +10,13 @@ struct IconShapesView: View {
     var body: some View {
         List {
             Section {
-                ForEach(0..<3) { option in
+                ForEach(0..<4) { option in
                     Button {
                         shape = option
                     } label: {
                         HStack {
-                            Label(["Circle", "Heart", "Triple Drop"][option],
-                                  systemImage: ["circle.fill", "heart.fill", "drop.fill"][option])
+                            Label(["Circle", "Heart", "Triple Drop", "Finansiki"][option],
+                                  systemImage: ["circle.fill", "heart.fill", "drop.fill", "asterisk"][option])
                             Spacer()
                             if shape == option { Image(systemName: "checkmark") }
                         }
@@ -26,7 +26,7 @@ struct IconShapesView: View {
                     HStack {
                         Text(L("Saved in profile"))
                         Spacer()
-                        Text(["Circle", "Heart", "Triple Drop"][max(0, min(2, shape))])
+                        Text(["Circle", "Heart", "Triple Drop", "Finansiki"][max(0, min(3, shape))])
                             .foregroundColor(.green)
                     }
                     .font(.footnote)
@@ -39,13 +39,14 @@ struct IconShapesView: View {
             } header: {
                 HeaderLabel(text: "Icon Shapes", icon: "square.on.circle")
             } footer: {
-                Text("Clips the artwork of loaded SpringBoard icons. Labels and badges stay outside the mask. New pages or recreated icons may need another Apply. Restore returns the previous masks; respring also clears the effect.")
+                Text("Clips Home Screen and Dock icons. Finansiki cuts a transparent snake and staff through each icon. App Library icons are excluded. Restore returns Larp's masks; respring also clears the effect.")
             }
             if !status.isEmpty {
                 Section { Text(status).font(.footnote).textSelection(.enabled) }
             }
         }
         .navigationTitle("Icon Shapes")
+        .onAppear { if shape == 4 { shape = 3 } }
     }
 
     private func apply(enabled: Bool) {

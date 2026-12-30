@@ -966,6 +966,19 @@ static int gl_collect_large_item_views(uint64_t listView,
     return added;
 }
 
+static bool gl_is_home_icon(uint64_t icon)
+{
+    uint64_t location = gl_safe_msg(icon, "location", 0, 0, 0, 0);
+    if (!r_is_objc_ptr(location)) return false;
+    uint64_t root = r_cfstr("SBIconLocationRoot");
+    uint64_t widgets = r_cfstr("SBIconLocationRootWithWidgets");
+    bool match = (r_is_objc_ptr(root) && r_msg2(location, "isEqualToString:", root, 0, 0, 0)) ||
+                 (r_is_objc_ptr(widgets) && r_msg2(location, "isEqualToString:", widgets, 0, 0, 0));
+    if (root) gl_release(root);
+    if (widgets) gl_release(widgets);
+    return match;
+}
+
 static bool gl_build_group_ios26_per_icon(uint64_t groups,
                                           uint64_t listView,
                                           uint64_t iconViewCls,
@@ -1009,7 +1022,7 @@ static bool gl_build_group_ios26_per_icon(uint64_t groups,
     uint32_t oldSettle = r_settle_us(0);
     for (int i = 0; i < iconCount; i++) {
         uint64_t icon = iconViews[i];
-        if (!r_is_objc_ptr(icon) || gl_view_is_hidden(icon)) continue;
+        if (!r_is_objc_ptr(icon) || gl_view_is_hidden(icon) || !gl_is_home_icon(icon)) continue;
 
         uint64_t parent = gl_safe_msg(icon, "superview", 0, 0, 0, 0);
         GL_CGRect originalFrame;
@@ -1198,7 +1211,7 @@ static bool gl_build_group_snapshot(uint64_t groups,
     int itemCount = iconCount + largeItemCount;
     for (int i = 0; i < itemCount; i++) {
         uint64_t icon = itemViews[i];
-        if (!r_is_objc_ptr(icon) || gl_view_is_hidden(icon)) continue;
+        if (!r_is_objc_ptr(icon) || gl_view_is_hidden(icon) || !gl_is_home_icon(icon)) continue;
 
         GL_CGRect iconBounds;
         GL_CGRect iconInOverlay;
@@ -1357,6 +1370,7 @@ static bool gl_build_group(uint64_t groups,
                            bool isDock,
                            bool useIOS26Path)
 {
+    if (isDock) return false;
     if (useIOS26Path) {
         return gl_build_group_ios26_per_icon(groups, listView, iconViewCls, config, isDock);
     }
@@ -1447,6 +1461,7 @@ bool ch_gravity_stop(void)
 
 static bool gl_gravity_apply_inner(CHGravityConfig config)
 {
+    config.includeDock = false;
     if (config.magnitude <= 0.0) config.magnitude = 1.0;
     if (config.bounce < 0.0) config.bounce = 0.0;
     if (config.bounce > 1.0) config.bounce = 1.0;

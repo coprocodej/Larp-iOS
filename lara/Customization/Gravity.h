@@ -70,6 +70,7 @@ static NSString *gr_prepare(RemoteCall *proc,bool enabled,double strength,double
         uint64_t n=[b send:windows selector:"count" a:0 b:0 c:0];if(n>64)return @"Gravity: unexpected window count.";
         for(uint64_t i=0;i<n;i++)queue[tail++]=[b send:windows selector:"objectAtIndex:" a:i b:0 c:0];
         uint64_t listClass=remote_getClass(proc,"SBIconListView"),iconClass=remote_getClass(proc,"SBIconView");BOOL ok=listClass&&iconClass;NSDate*deadline=[NSDate dateWithTimeIntervalSinceNow:40];
+        uint64_t rootLocation=ig_string(proc,"SBIconLocationRoot"),widgetsLocation=ig_string(proc,"SBIconLocationRootWithWidgets");
         while(head<tail && ok && !b.failed && deadline.timeIntervalSinceNow>0){
             uint64_t view=queue[head++];BOOL list=[b send:view selector:"isKindOfClass:" a:listClass b:0 c:0];
             uint64_t children=[b readOnMain:view selector:"subviews" argument:0];n=[b send:children selector:"count" a:0 b:0 c:0];if(n>256||tail+n>2048){ok=NO;break;}
@@ -86,6 +87,9 @@ static NSString *gr_prepare(RemoteCall *proc,bool enabled,double strength,double
             }
             for(uint64_t i=0;i<n;i++){
                 uint64_t icon=[b send:children selector:"objectAtIndex:" a:i b:0 c:0];if(![b send:icon selector:"isKindOfClass:" a:iconClass b:0 c:0] || [ig_classname(proc,icon) containsString:@"Widget"])continue;
+                uint64_t location=[b readOnMain:icon selector:"location" argument:0];
+                if(!location || (![b send:location selector:"isEqualToString:" a:rootLocation b:0 c:0] &&
+                                 ![b send:location selector:"isEqualToString:" a:widgetsLocation b:0 c:0]))continue;
                 const char*fields[]={"frame","transform","alpha"};uint64_t ks=ig_diag_keys(b,fields,3),values=[b readOnMain:icon selector:"dictionaryWithValuesForKeys:" argument:ks];
                 uint64_t entry=ig_msg(proc,remote_getClass(proc,"NSMutableDictionary"),"dictionary",0,0);ig_put(proc,entry,"view",icon);ig_put(proc,entry,"parent",[b readOnMain:icon selector:"superview" argument:0]);ig_put(proc,entry,"values",values);
                 [b send:entries selector:"addObject:" a:entry b:0 c:0];[b send:items selector:"addObject:" a:icon b:0 c:0];
@@ -122,9 +126,33 @@ static NSString *gr_prepare(RemoteCall *proc,bool enabled,double strength,double
 
 NSString *lara_gravity(RemoteCall *proc,bool enabled,double strength,double bounce){return gr_prepare(proc,enabled,strength,bounce,NO);}
 NSString *lara_gravity_toggle(RemoteCall*proc){
-    NSString *prepared=gr_prepare(proc,YES,1.0,0.35,YES);
+    NSString *prepared=gr_prepare(proc,YES,1.2,0.35,YES);
     if(![prepared hasPrefix:@"Gravity prepared:"])return prepared;
     NSString *result=gr_motion_mode(proc,YES);
     if(![result hasPrefix:@"Motion ready:"]){NSString *restore=lara_gravity(proc,NO,1.0,0.35);return [result stringByAppendingFormat:@"\n%@",restore];}
     return result;
+}
+
+NSString *lara_gravity_shake_diagnostics(RemoteCall *proc){
+    if(!proc)return @"Gravity: RemoteCall is not ready.";
+    IGDiagnosticBridge *b=[IGDiagnosticBridge new];b.proc=proc;b.selectors=[NSMutableDictionary dictionary];
+    uint64_t pool=ig_msg(proc,ig_msg(proc,remote_getClass(proc,"NSAutoreleasePool"),"alloc",0,0),"init",0,0);
+    b.operations=ig_msg(proc,ig_msg(proc,remote_getClass(proc,"NSMutableArray"),"alloc",0,0),"init",0,0);
+    @try{
+    uint64_t app=[b readOnMain:remote_getClass(proc,"UIApplication") selector:"sharedApplication" argument:0];
+    uint64_t groups=RemoteArbCall(proc,objc_getAssociatedObject,app,remote_sel(proc,"lara.gravity.groups.v1"));
+    if(!groups)return @"Gravity: Shake Toggle is not armed.";
+    uint64_t first=[b send:groups selector:"objectAtIndex:" a:0 b:0 c:0];
+    uint64_t motion=ig_diag_value(b,first,"motion"),samples=ig_diag_value(b,motion,"samples");
+    if(!samples)return @"Gravity: Shake Toggle is not armed.";
+    const char*keys[]={"x","y","z","triggerX","triggerY","triggerZ"};double v[6]={0};
+    for(unsigned i=0;i<6;i++){
+        uint64_t number=ig_diag_value(b,samples,keys[i]);
+        if(number&&!gr_call(b,number,"doubleValue",@[],&v[i],sizeof(double)))return @"Gravity: could not read accelerometer samples.";
+    }
+    if(b.failed)return @"Gravity: could not read accelerometer samples.";
+    return [NSString stringWithFormat:@"Current raw g: %.2f (x %.2f, y %.2f, z %.2f). Last trigger raw g: %.2f (x %.2f, y %.2f, z %.2f).",
+            sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]),v[0],v[1],v[2],
+            sqrt(v[3]*v[3]+v[4]*v[4]+v[5]*v[5]),v[3],v[4],v[5]];
+    }@finally{ig_msg(proc,pool,"drain",0,0);if(b.operations)[b send:b.operations selector:"performSelectorOnMainThread:withObject:waitUntilDone:" a:remote_sel(proc,"release") b:0 c:1];}
 }

@@ -724,8 +724,8 @@ final class TweakProfileStore: ObservableObject {
             ) { [weak self] in self?.update { $0.upsideDownEnabled = false } })
         }
         if p.iconShapesEnabled {
-            let names = ["Circle", "Heart", "Triple Drop"]
-            let idx = max(0, min(2, defaults.integer(forKey: "iconShapeSelection")))
+            let names = ["Circle", "Heart", "Triple Drop", "Finansiki"]
+            let idx = max(0, min(3, defaults.integer(forKey: "iconShapeSelection")))
             items.append(SavedTweakItem(
                 id: "iconShapes", title: "Icon Shapes",
                 subtitle: names[idx],
@@ -1192,7 +1192,7 @@ final class TweakProfileStore: ObservableObject {
                         }
                         if snapshot.iconShapesEnabled {
                             guarded("iconShapes", "Icon Shapes") {
-                                let shape = Int32(max(0, min(2, self.defaults.integer(forKey: "iconShapeSelection"))))
+                                let shape = Int32(max(0, min(3, self.defaults.integer(forKey: "iconShapeSelection"))))
                                 let msg = lara_icon_shapes(proc, true, shape) ?? "No result"
                                 return (msg.contains("mask applied") ? .applied : .failed, msg)
                             }
