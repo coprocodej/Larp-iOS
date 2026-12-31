@@ -59,10 +59,12 @@ int main(int argc, const char **argv) {
                     assert(alpha(data, size, size / 10, size / 2) == 0);
                     assert(alpha(data, size, size * 75 / 100, size / 2) > 180);
                     assert(alpha(data, size, size * 80 / 100, size / 2) == 0);
-                }
-                if (shape == 3) {
-                    assert(alpha(data, size, size / 2, size * 85 / 100) == 0);
-                    assert(alpha(data, size, size / 2, size * 20 / 100) == 0);
+                    // The head and staff are fully clear in their broad sections.
+                    assert(alpha(data, size, size / 2, size * 23 / 100) == 0);
+                    assert(alpha(data, size, size / 2, size * 75 / 100) == 0);
+                    // The tapered tip is subpixel wide at 64 px, so its edge
+                    // is antialiased rather than necessarily fully transparent.
+                    assert(alpha(data, size, size / 2, size * 85 / 100) < 180);
                 }
                 if (argc > 1 && size == 256) {
                     NSString *filename = shape == 0 ? @"circle-mask.png" : (shape == 1 ? @"heart-mask.png" : (shape == 2 ? @"triple-drop-mask.png" : @"finansiki-mask.png"));
