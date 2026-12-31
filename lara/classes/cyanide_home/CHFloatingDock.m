@@ -538,22 +538,30 @@ static uint64_t floatingdock_ensure_modal_library_controller(uint64_t iconContro
         // already have one"). That registration is made a no-op for the
         // duration of the one call; the page keeps its gesture.
         uint64_t creator = 0;
+        const char *creatorName = 0;
         bool withLibraryArg = false;
         uint64_t homeScreenController = r_responds(scene, "homeScreenController")
-            ? r_msg2(scene, "homeScreenController", 0, 0, 0, 0) : 0;
-        if (r_responds(iconController, "createModalLibraryControllerForWindowScene:withLibraryViewController:")) {
-            creator = iconController;
-            withLibraryArg = true;
-        } else if (r_responds(iconController, "createModalLibraryControllerForWindowScene:")) {
-            creator = iconController;
-        } else if (r_is_objc_ptr(homeScreenController) &&
-                   r_responds(homeScreenController, "createModalLibraryControllerForWindowScene:")) {
+            ? r_msg2_main(scene, "homeScreenController", 0, 0, 0, 0) : 0;
+        // Prefer the active scene's HomeScreenController creator on newer
+        // SpringBoard builds. Keep SBIconController as a fallback for older
+        // builds where only its modal Library creator is available.
+        if (r_is_objc_ptr(homeScreenController) &&
+            r_responds_main(homeScreenController, "createModalLibraryControllerForWindowScene:")) {
             creator = homeScreenController;
+            creatorName = "SBHomeScreenController createModalLibraryControllerForWindowScene:";
+        } else if (r_responds_main(iconController, "createModalLibraryControllerForWindowScene:")) {
+            creator = iconController;
+            creatorName = "SBIconController createModalLibraryControllerForWindowScene:";
+        } else if (r_responds_main(iconController, "createModalLibraryControllerForWindowScene:withLibraryViewController:")) {
+            creator = iconController;
+            creatorName = "SBIconController createModalLibraryControllerForWindowScene:withLibraryViewController:";
+            withLibraryArg = true;
         }
         if (!creator) {
             ch_logf("[FLOATING-DOCK] Modal App Library creation path is unavailable\n");
             return 0;
         }
+        ch_logf("[FLOATING-DOCK] modal Library creator: %s\n", creatorName);
 
         uint64_t gestureMethod = floatingdock_instance_method(r_class("SBSystemGestureManager"),
                                                               r_sel("addGestureRecognizer:withType:"));
