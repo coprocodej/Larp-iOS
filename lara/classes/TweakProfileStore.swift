@@ -307,7 +307,7 @@ final class TweakProfileStore: ObservableObject {
 
     private static let exportStringKeys = [
         "statusBarTimeFormat", "statusTintWiFi", "statusTintCellular", "statusTintNetwork",
-        "statusTintBattery", "animeClockTintHex", "ch_sbc_dock_bundle", "ch_autoclose_bundles",
+        "statusTintBattery", "statusTintClock", "animeClockTintHex", "ch_sbc_dock_bundle", "ch_autoclose_bundles",
         "ch_lock_duration_seconds", "cy.powercuff.level", "SnowBoardLiteSelectedThemeID"
     ]
     private static let exportDoubleKeys = [
@@ -676,7 +676,7 @@ final class TweakProfileStore: ObservableObject {
         if p.statusBarColorsEnabled {
             items.append(SavedTweakItem(
                 id: "statusBarColors", title: "Status Bar Colors",
-                subtitle: "Custom Wi-Fi, signal, network, battery tints",
+                subtitle: "Custom Wi-Fi, signal, network, battery, clock and Focus tints",
                 tier: .springBoard
             ) { [weak self] in self?.update { $0.statusBarColorsEnabled = false } })
         }
@@ -1142,7 +1142,8 @@ final class TweakProfileStore: ObservableObject {
                                     "wifi": self.defaults.string(forKey: "statusTintWiFi") ?? "#39D5FF",
                                     "cellular": self.defaults.string(forKey: "statusTintCellular") ?? "#A783FF",
                                     "network": self.defaults.string(forKey: "statusTintNetwork") ?? "#FFB755",
-                                    "battery": self.defaults.string(forKey: "statusTintBattery") ?? "#4BDF88"
+                                    "battery": self.defaults.string(forKey: "statusTintBattery") ?? "#4BDF88",
+                                    "clock": self.defaults.string(forKey: "statusTintClock") ?? "#FFFFFF"
                                 ]
                                 let json = (try? JSONSerialization.data(withJSONObject: palette)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
                                 let msg = status_bar_apply_colors(proc, true, json) ?? "No result"

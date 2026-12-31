@@ -31,13 +31,18 @@ static BOOL sl_build(IGDiagnosticBridge*b,uint64_t seq,uint64_t app,uint64_t sta
     const char*cell[]={"STUIStatusBarCellularSignalView","STUIStatusBarCellularFlatSignalView","STUIStatusBarCellularSmallSignalView","STUIStatusBarDualCellularSignalView","_UIStatusBarCellularSignalView","_UIStatusBarDualCellularSignalView"};
     const char*network[]={"STUIStatusBarCellularNetworkTypeView","_UIStatusBarCellularNetworkTypeView"};
     const char*battery[]={"STUIStatusBarStaticBatteryView"};
-    const char**classes[]={wifi,cell,network,battery};unsigned counts[]={3,6,2,1};NSArray*kinds=@[@"wifi",@"cellular",@"network",@"battery"];
+    const char*clock[]={"STUIStatusBarStringView"};
+    const char*clockIcons[]={"STUIStatusBarImageView","STUIStatusBarFocusableImageView"};
+    const char**classes[]={wifi,cell,network,battery,clock,clockIcons};unsigned counts[]={3,6,2,1,1,2};NSArray*kinds=@[@"wifi",@"cellular",@"network",@"battery",@"clock",@"clockIcons"];
     uint64_t noOwned=sl_predicate(b,"NOT (name BEGINSWITH 'lara.statusColors.')",0),notNull=sl_predicate(b,"SELF != %@",ig_msg(p,remote_getClass(p,"NSNull"),"null",0,0));
     uint64_t padding=gt_array(b),dummy=gr_new(b,"CALayer","init",@[]),empty=gt_array(b);if(!dummy||!noOwned||!notNull)return NO;
     [b readOnMain:dummy selector:"setFilters:" argument:empty];for(unsigned i=0;i<8;i++)[b send:padding selector:"addObject:" a:dummy b:0 c:0];ig_put(p,state,"dummy",dummy);
-    for(unsigned kind=0;kind<4&&ok;kind++){
-        uint64_t pred=sl_classes(b,classes[kind],counts[kind]),matrix=0,filter=sb9_filter(b,kinds[kind],colors[kinds[kind]],&matrix);if(!pred||!filter)return NO;
+    uint64_t clockPattern=ig_string(p,"^[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?([[:space:]]?[AaPp][Mm])?$"),clockText=sl_predicate(b,"text MATCHES %@",clockPattern);
+    ig_release(p,clockPattern);if(!clockText)return NO;
+    for(unsigned kind=0;kind<6&&ok;kind++){
+        uint64_t pred=sl_classes(b,classes[kind],counts[kind]),matrix=0,filter=sb9_filter(b,kinds[kind],colors[kind==5?@"clock":kinds[kind]],&matrix);if(!pred||!filter)return NO;
         ok=gm_step(b,seq,all,"filteredArrayUsingPredicate:",@[GR_ARG(pred)],bytes+16);
+        if(kind==4)ok=ok&&gm_dynamic(b,seq,bytes+16,"NSArray","filteredArrayUsingPredicate:",@[GR_ARG(clockText)],bytes+16);
         if(kind==3){
             uint64_t parts=gt_array(b);ok=ok&&gm_step(b,seq,parts,"removeAllObjects",@[],0);
             const char*names[]={"bodyLayer","pinLayer","percentFillLayer"};for(unsigned j=0;j<3&&ok;j++){

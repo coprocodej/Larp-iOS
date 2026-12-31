@@ -24,6 +24,7 @@ struct RemoteView: View {
     @AppStorage("statusTintCellular") private var statusTintCellular = "#A783FF"
     @AppStorage("statusTintNetwork") private var statusTintNetwork = "#FFB755"
     @AppStorage("statusTintBattery") private var statusTintBattery = "#4BDF88"
+    @AppStorage("statusTintClock") private var statusTintClock = "#FFFFFF"
     @State private var statusColorsResult = ""
 
     @AppStorage("animeClockAnimated") private var animeClockAnimated = true
@@ -217,6 +218,7 @@ struct RemoteView: View {
             ColorPicker(L("Cellular signal"), selection: colorBinding($statusTintCellular), supportsOpacity: false)
             ColorPicker(L("5G / LTE"), selection: colorBinding($statusTintNetwork), supportsOpacity: false)
             ColorPicker(L("Battery"), selection: colorBinding($statusTintBattery), supportsOpacity: false)
+            ColorPicker(L("Clock"), selection: colorBinding($statusTintClock), supportsOpacity: false)
             if profileStore.profile.statusBarColorsEnabled {
                 Button(L("Apply changes")) { applyStatusBarColors(enabled: true) }
             }
@@ -226,7 +228,7 @@ struct RemoteView: View {
         } header: {
             HeaderLabel(text: "Status Bar Colors", icon: "paintpalette")
         } footer: {
-            Text("Colors apply to the SpringBoard status bar on the Home Screen. Battery percentage keeps its system appearance. Turn off to remove the custom colors.")
+            Text("Colors apply to the SpringBoard status bar on the Home Screen. Battery percentage keeps its system appearance. Clock, Silent Mode and Focus share one color. If a silent or Focus icon appears later, tap Apply changes again. Turn off to restore system colors.")
         }
         .disabled(!mgr.rcready || running)
     }
@@ -544,7 +546,8 @@ struct RemoteView: View {
 
     private func applyStatusBarColors(enabled: Bool) {
         let palette = ["wifi": statusTintWiFi, "cellular": statusTintCellular,
-                       "network": statusTintNetwork, "battery": statusTintBattery]
+                       "network": statusTintNetwork, "battery": statusTintBattery,
+                       "clock": statusTintClock]
         guard let data = try? JSONSerialization.data(withJSONObject: palette),
               let json = String(data: data, encoding: .utf8) else { return }
         run(enabled ? "Status Bar Colors" : "Restore Status Bar Colors") {

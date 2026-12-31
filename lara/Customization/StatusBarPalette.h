@@ -38,13 +38,61 @@ static uint64_t sb9_filter(IGDiagnosticBridge*b,NSString*kind,NSArray*rgb,uint64
 }
 #include "StatusBarLive.h"
 
+// Some Focus and Silent indicators keep their image views in status items rather
+// than in the visible view subtree. Color those existing views at apply time.
+static BOOL sb9_clock_indicators(IGDiagnosticBridge*b,uint64_t app,uint64_t state,NSArray*rgb){
+    RemoteCall*p=b.proc;uint64_t windows=[b readOnMain:app selector:"windows" argument:0],all=gt_array(b),level=windows;
+    uint64_t flatten=ig_string(p,"@unionOfArrays.subviews");
+    for(unsigned depth=0;depth<12&&level&&!b.failed;depth++){
+        [b send:all selector:"addObjectsFromArray:" a:level b:0 c:0];
+        uint64_t next=0;if(!gr_call(b,level,"valueForKeyPath:",@[GR_ARG(flatten)],&next,8)){ig_release(p,flatten);return NO;}level=next;
+    }ig_release(p,flatten);
+    const char*barNames[]={"STUIStatusBar"};uint64_t pred=sl_classes(b,barNames,1),bars=0;
+    if(!pred||!gr_call(b,all,"filteredArrayUsingPredicate:",@[GR_ARG(pred)],&bars,8))return NO;
+    uint64_t quiet=remote_getClass(p,"STUIStatusBarIndicatorQuietModeItem"),ringer=remote_getClass(p,"STUIStatusBarIndicatorRingerSilenceItem"),dual=remote_getClass(p,"STUIStatusBarIndicatorQuietModeAnnounceItem");
+    if(!quiet||!ringer)return NO;
+    uint64_t matrix=0,filter=sb9_filter(b,@"clock",rgb,&matrix),seen=ig_diag_value(b,state,"seen");
+    if(!filter||!seen)return NO;
+    uint64_t count=[b send:bars selector:"count" a:0 b:0 c:0];if(count>128)return NO;
+    for(uint64_t i=0;i<count&&!b.failed;i++){
+        uint64_t bar=[b send:bars selector:"objectAtIndex:" a:i b:0 c:0];
+        uint64_t items=[b readOnMain:bar selector:"items" argument:0];
+        uint64_t values=[b readOnMain:items selector:"allValues" argument:0];
+        uint64_t n=[b send:values selector:"count" a:0 b:0 c:0];if(n>128)return NO;
+        for(uint64_t j=0;j<n&&!b.failed;j++){
+            uint64_t item=[b send:values selector:"objectAtIndex:" a:j b:0 c:0];
+            BOOL isQuiet=[b send:item selector:"isKindOfClass:" a:quiet b:0 c:0]!=0;
+            BOOL isRinger=[b send:item selector:"isKindOfClass:" a:ringer b:0 c:0]!=0;
+            BOOL isDual=dual&&[b send:item selector:"isKindOfClass:" a:dual b:0 c:0]!=0;
+            if(!isQuiet&&!isRinger&&!isDual)continue;
+            const char*selectors[]={"imageView","emphasizedImageView","iconView","secondaryIconView"};
+            unsigned end=isDual?4:(isQuiet?2:1);
+            for(unsigned k=0;k<end&&!b.failed;k++){
+                if(k==1&&!isQuiet&&!isDual)continue;
+                uint64_t sel=remote_sel(p,selectors[k]);
+                if(![b send:item selector:"respondsToSelector:" a:sel b:0 c:0])continue;
+                uint64_t view=[b readOnMain:item selector:selectors[k] argument:0];
+                if(!view)continue;
+                uint64_t layer=[b readOnMain:view selector:"layer" argument:0],kept=sb9_kept(b,layer);
+                if(!layer||!kept)return NO;
+                [b send:kept selector:"addObject:" a:filter b:0 c:0];
+                [b readOnMain:layer selector:"setFilters:" argument:kept];
+                [b send:seen selector:"addObject:" a:layer b:0 c:0];
+            }
+        }
+    }
+    return !b.failed;
+}
+
 NSString *status_bar_apply_colors(RemoteCall*proc,bool enabled,NSString*paletteJSON){
     if(!proc)return @"Status bar: RemoteCall is not ready.";
+    // Restore uses no palette and must still remove the active session.
+    if(!enabled)paletteJSON=@"{}";
     if(paletteJSON.length>1024)return @"Status bar: invalid palette.";
     id config=paletteJSON?[NSJSONSerialization JSONObjectWithData:[paletteJSON dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil]:nil;
     if(![config isKindOfClass:NSDictionary.class])return @"Status bar: invalid palette.";
-    NSArray*kinds=@[@"wifi",@"cellular",@"network",@"battery"];NSMutableDictionary*colors=[NSMutableDictionary dictionary];
-    for(NSString*kind in kinds){NSArray*rgb=sb_parse_hex(config[kind]);if(!rgb)return @"Status bar: invalid color.";colors[kind]=rgb;}
+    NSArray*kinds=@[@"wifi",@"cellular",@"network",@"battery",@"clock"];NSMutableDictionary*colors=[NSMutableDictionary dictionary];
+    if(enabled)for(NSString*kind in kinds){NSArray*rgb=sb_parse_hex(config[kind]);if(!rgb)return @"Status bar: invalid color.";colors[kind]=rgb;}
     IGDiagnosticBridge*b=[IGDiagnosticBridge new];b.proc=proc;b.selectors=[NSMutableDictionary dictionary];
     uint64_t pool=ig_msg(proc,ig_msg(proc,remote_getClass(proc,"NSAutoreleasePool"),"alloc",0,0),"init",0,0);b.operations=ig_msg(proc,ig_msg(proc,remote_getClass(proc,"NSMutableArray"),"alloc",0,0),"init",0,0);
     BOOL installing=NO;
@@ -58,6 +106,7 @@ NSString *status_bar_apply_colors(RemoteCall*proc,bool enabled,NSString*paletteJ
         uint64_t transaction=remote_getClass(proc,"CATransaction");
         uint64_t invoke=remote_sel(proc,"invoke"),driver=gm_inv(b,seq,NULL,"makeObjectsPerformSelector:",@[GR_ARG(invoke)]),nilObject=0,timer=0;double interval=0.4;BOOL repeats=YES;
         if(!driver||![b readOnMain:driver selector:"invoke" argument:0])return @"Status bar: initial application failed.";
+        if(!sb9_clock_indicators(b,app,state,colors[@"clock"]))return @"Status bar: clock indicators unavailable.";
         if(!gr_call(b,remote_getClass(proc,"NSTimer"),"scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:",@[GR_ARG(interval),GR_ARG(driver),GR_ARG(invoke),GR_ARG(nilObject),GR_ARG(repeats)],&timer,8)||!timer)return @"Status bar: timer failed.";
         ig_put(proc,state,"timer",timer);uint64_t loop=[b readOnMain:remote_getClass(proc,"NSRunLoop") selector:"mainRunLoop" argument:0],mode=ig_string(proc,NSRunLoopCommonModes.UTF8String);BOOL common=ig_main_two_objects(b,loop,"addTimer:forMode:",timer,mode);ig_release(proc,mode);
         if(!common||b.failed)return @"Status bar: common-mode timer failed.";
